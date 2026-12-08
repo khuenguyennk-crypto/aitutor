@@ -15,44 +15,53 @@ PAGE = re.compile(r"\btrang\s*(\d+)(?:\s*(?:-|–|den|toi)\s*(\d+))?")
 
 
 def page_scope(text: str):
-    m = PAGE.search(strip_accents(text or "").lower())
-    if not m:
+    if not text:
         return None
-    if m.group(2):
-        return f"trang {m.group(1)}-{m.group(2)}"
-    return f"trang {m.group(1)}"
+    match = PAGE.search(strip_accents(text).lower())
+    if not match:
+        return None
+    first_page = match.group(1)
+    last_page = match.group(2)
+    if last_page:
+        return f"trang {first_page}-{last_page}"
+    return f"trang {first_page}"
 
 
 def split_units(text: str) -> list:
     units = []
-    for line_no, line in enumerate((text or "").split("\n")):
+    if not text:
+        return units
+    lines = text.split("\n")
+    for line_number, line in enumerate(lines):
         marker = ""
         body = line
-        m = BULLET.match(line)
-        if m:
-            if m.group(1) in ("-", "•", "*"):
+        bullet = BULLET.match(line)
+        if bullet:
+            symbol = bullet.group(1)
+            if symbol in ("-", "•", "*"):
                 marker = "- "
             else:
-                marker = m.group(1) + " "
-            body = line[m.end():]
+                marker = symbol + " "
+            body = line[bullet.end():]
         for part in re.split(r"(?<=[.!?…])\s+", body):
             sentence = part.strip()
             if sentence:
-                units.append({"text": sentence, "line": line_no, "marker": marker})
+                units.append({"text": sentence, "line": line_number, "marker": marker})
     return units
 
 
 def join_units(units: list) -> str:
     lines = []
-    for u in units:
-        if lines and lines[-1]["line"] == u["line"]:
-            lines[-1]["texts"].append(u["text"])
+    for unit in units:
+        same_line_as_previous = len(lines) > 0 and lines[-1]["line"] == unit["line"]
+        if same_line_as_previous:
+            lines[-1]["texts"].append(unit["text"])
         else:
-            lines.append({"line": u["line"], "marker": u["marker"], "texts": [u["text"]]})
-    out = []
+            lines.append({"line": unit["line"], "marker": unit["marker"], "texts": [unit["text"]]})
+    result_lines = []
     for line in lines:
-        out.append(line["marker"] + " ".join(line["texts"]))
-    return "\n".join(out)
+        result_lines.append(line["marker"] + " ".join(line["texts"]))
+    return "\n".join(result_lines)
 
 
 def refs_of(sentence: str, count: int):
@@ -122,25 +131,21 @@ def verify_text(text: str, chunks: list):
 
 
 def cite_sources(text: str, chunks: list):
-    order = []
-    for n in CITE.findall(text):
-        number = int(n)
-        if 1 <= number <= len(chunks) and number not in order:
-            order.append(number)
-    new_number = {}
-    for i, old in enumerate(order):
-        new_number[old] = i + 1
+    old_numbers = []
+    for number_text in CITE.findall(text):
+        number = int(number_text)
+        if 1 <= number <= len(chunks) and number not in old_numbers:
+            old_numbers.append(number)
 
-    def replace(match):
-        old = int(match.group(1))
-        return f"[{new_number[old]}]" if old in new_number else match.group(0)
-
-    renumbered = CITE.sub(replace, text)
+    renumbered = text
     sources = []
-    for old in order:
-        c = chunks[old - 1]
-        sources.append({"n": new_number[old], "document_id": c["document_id"], "title": c["title"],
-                        "page": c["page"], "page_end": c["page_end"], "page_label": c["page_label"]})
+    for index, old in enumerate(old_numbers):
+        new = index + 1
+        renumbered = renumbered.replace(f"[{old}]", f"[#{new}]")
+        chunk = chunks[old - 1]
+        sources.append({"n": new, "document_id": chunk["document_id"], "title": chunk["title"],
+                        "page": chunk["page"], "page_end": chunk["page_end"], "page_label": chunk["page_label"]})
+    renumbered = renumbered.replace("[#", "[")
     return renumbered, sources
 
 
@@ -184,7 +189,10 @@ def answer_claims(question: str, claims: list, chunks: list):
             if verdict not in VERDICT_TEXT:
                 verdict = "KHONG_DE_CAP"
             info = str(v.get("info") or "")
-            kept, score, details = verify_text(info, chunks) if verdict != "KHONG_DE_CAP" else ("", 0.0, [])
+            if verdict == "KHONG_DE_CAP":
+                kept, score, details = "", 0.0, []
+            else:
+                kept, score, details = verify_text(info, chunks)
             info_ok = kept.replace("\n", " ")
             if verdict == "DUNG":
                 ref_set = set()
@@ -218,7 +226,9 @@ def answer_claims(question: str, claims: list, chunks: list):
 
 
 def run(course_id: int, class_ids: list, kind: str, query: str, original: str, claims: list, history: list):
-    pages = page_scope(original) or page_scope(query)
+    pages = page_scope(original)
+    if pages is None:
+        pages = page_scope(query)
     if pages:
         yield "status", f"Đang lấy nội dung {pages}…"
         data = clients.chunks_by_page(course_id, class_ids, pages)

@@ -1,6 +1,6 @@
 import {useCallback, useEffect, useState} from 'react';
 import {coursesApi, requestsApi} from '../api/index.js';
-import {ErrorAlert, Loading, Modal, formatDate} from '../components/common.jsx';
+import {ErrorAlert, Loading, Modal, formatDate, notifyPendingChanged, useAutoRefresh} from '../components/common.jsx';
 
 export default function Requests() {
   const [rows, setRows] = useState(null);
@@ -12,9 +12,17 @@ export default function Requests() {
   const [error, setError] = useState(null);
 
   const load = useCallback(() => {
-    requestsApi.list({course}).then((r) => { setRows(r); setSelected([]); }).catch(setError);
+    requestsApi.list({course}).then((list) => {
+      setRows(list);
+      const stillPendingIds = [];
+      for (const row of list) {
+        stillPendingIds.push(row.item_id);
+      }
+      setSelected((previous) => previous.filter((id) => stillPendingIds.includes(id)));
+    }).catch(setError);
   }, [course]);
   useEffect(load, [load]);
+  useAutoRefresh(load);
   useEffect(() => {
     coursesApi.list().then(setCourses).catch(() => {});
   }, []);
@@ -25,13 +33,17 @@ export default function Requests() {
       await requestsApi.approve(ids, move);
       setConflicts(null);
       load();
+      notifyPendingChanged();
     } catch (err) {
       if (err.code === 'STUDENT_IN_OTHER_CLASS') {
         setPendingIds(ids);
         setConflicts(err.details.conflicts);
       } else {
         setError(err);
-        if (err.code === 'ALREADY_DECIDED') load();
+        if (err.code === 'ALREADY_DECIDED') {
+          load();
+          notifyPendingChanged();
+        }
       }
     }
   }
@@ -42,9 +54,13 @@ export default function Requests() {
     try {
       await requestsApi.reject(ids, reason);
       load();
+      notifyPendingChanged();
     } catch (err) {
       setError(err);
-      if (err.code === 'ALREADY_DECIDED') load();
+      if (err.code === 'ALREADY_DECIDED') {
+        load();
+        notifyPendingChanged();
+      }
     }
   }
 

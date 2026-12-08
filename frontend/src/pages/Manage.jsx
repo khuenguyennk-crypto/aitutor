@@ -1,5 +1,5 @@
 import {useCallback, useEffect, useState} from 'react';
-import {useNavigate, useSearchParams} from 'react-router-dom';
+import {useNavigate, useOutletContext, useSearchParams} from 'react-router-dom';
 import {useAuth} from '../AuthContext.jsx';
 import {classesApi, coursesApi, importPaths, usersApi} from '../api/index.js';
 import {BackButton, ErrorAlert, FolderGrid, ImportButtons, Loading, Modal} from '../components/common.jsx';
@@ -9,7 +9,9 @@ const DELETING_BADGE = <span className="badge text-bg-warning">Đang xoá…</sp
 
 function useReloadWhile(active, load) {
   useEffect(() => {
-    if (!active) return undefined;
+    if (!active) {
+      return undefined;
+    }
     const timer = setInterval(load, 5000);
     return () => clearInterval(timer);
   }, [active, load]);
@@ -144,7 +146,7 @@ function CourseTab() {
   useEffect(() => {
     load();
   }, [load]);
-  const hasDeleting = courses !== null && courses.some((c) => c.status === 'DELETING');
+  const hasDeleting = courses !== null && courses.some((course) => course.status === 'DELETING');
   useReloadWhile(hasDeleting, load);
 
   async function save() {
@@ -217,7 +219,7 @@ function UserTab({role}) {
   useEffect(() => {
     load();
   }, [load]);
-  const hasDeleting = users !== null && users.some((u) => u.status === 'DELETING');
+  const hasDeleting = users !== null && users.some((row) => row.status === 'DELETING');
   useReloadWhile(hasDeleting, load);
 
   async function run(fn, question) {
@@ -291,13 +293,17 @@ const TABS = [
 function AdminManage() {
   const [params, setParams] = useSearchParams();
   const tab = params.get('tab') || 'courses';
+  const {pending} = useOutletContext();
   return (
     <div>
       <h4>Quản lý</h4>
       <ul className="nav nav-tabs mb-3">
         {TABS.map(([key, label]) => (
           <li className="nav-item" key={key}>
-            <button type="button" className={`nav-link ${tab === key ? 'active' : ''}`} onClick={() => setParams({tab: key})}>{label}</button>
+            <button type="button" className={`nav-link ${tab === key ? 'active' : ''}`} onClick={() => setParams({tab: key})}>
+              {label}
+              {key === 'requests' && pending > 0 && <span className="badge bg-danger ms-2">{pending}</span>}
+            </button>
           </li>
         ))}
       </ul>

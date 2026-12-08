@@ -134,12 +134,31 @@ export function ClassPicker({classes, selected, onChange, empty = 'Bạn không 
   );
 }
 
+export function useAutoRefresh(reload, seconds = 20) {
+  useEffect(() => {
+    const timer = setInterval(() => {
+      if (!document.hidden) {
+        reload();
+      }
+    }, seconds * 1000);
+    return () => clearInterval(timer);
+  }, [reload, seconds]);
+}
+
+export function notifyPendingChanged() {
+  window.dispatchEvent(new Event('aitutor:pending-changed'));
+}
+
 export function BackButton({to, onClick, children}) {
   const navigate = useNavigate();
   function goBack() {
-    if (onClick) onClick();
-    else if (to) navigate(to);
-    else navigate(-1);
+    if (onClick) {
+      onClick();
+    } else if (to) {
+      navigate(to);
+    } else {
+      navigate(-1);
+    }
   }
   return (
     <button type="button" className="btn btn-sm back-btn mb-3" onClick={goBack}>
@@ -149,56 +168,80 @@ export function BackButton({to, onClick, children}) {
   );
 }
 
-function isoToVn(iso) {
-  if (!iso) return '';
-  const [y, m, d] = iso.split('-');
-  return `${d}/${m}/${y}`;
+function toDisplayDate(apiDate) {
+  if (!apiDate) {
+    return '';
+  }
+  const parts = apiDate.split('-');
+  const year = parts[0];
+  const month = parts[1];
+  const day = parts[2];
+  return `${day}/${month}/${year}`;
 }
 
-function vnToIso(text) {
+function toApiDate(text) {
   const match = text.trim().match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/);
-  if (!match) return null;
+  if (!match) {
+    return null;
+  }
   const day = Number(match[1]);
   const month = Number(match[2]);
   const year = Number(match[3]);
-  const d = new Date(year, month - 1, day);
-  if (d.getFullYear() !== year || d.getMonth() !== month - 1 || d.getDate() !== day) return null;
-  return `${year}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+  const check = new Date(year, month - 1, day);
+  if (check.getFullYear() !== year || check.getMonth() !== month - 1 || check.getDate() !== day) {
+    return null;
+  }
+  const monthText = String(month).padStart(2, '0');
+  const dayText = String(day).padStart(2, '0');
+  return `${year}-${monthText}-${dayText}`;
 }
 
 export function DateInput({value, onChange, id, className = ''}) {
-  const [text, setText] = useState(isoToVn(value));
+  const [text, setText] = useState(toDisplayDate(value));
   const pickerRef = useRef(null);
   const lastSent = useRef(value);
 
   useEffect(() => {
-    if (value === lastSent.current) return;
+    if (value === lastSent.current) {
+      return;
+    }
     lastSent.current = value;
-    setText(isoToVn(value));
+    setText(toDisplayDate(value));
   }, [value]);
 
-  function send(iso) {
-    lastSent.current = iso;
-    onChange(iso);
+  function send(apiDate) {
+    lastSent.current = apiDate;
+    onChange(apiDate);
   }
 
   function handleText(newText) {
     setText(newText);
-    send(vnToIso(newText) || '');
+    const apiDate = toApiDate(newText);
+    if (apiDate === null) {
+      send('');
+    } else {
+      send(apiDate);
+    }
   }
 
-  function handlePicker(iso) {
-    setText(isoToVn(iso));
-    send(iso);
+  function handlePicker(apiDate) {
+    setText(toDisplayDate(apiDate));
+    send(apiDate);
   }
 
   function openPicker() {
     const picker = pickerRef.current;
-    if (picker && picker.showPicker) picker.showPicker();
-    else if (picker) picker.click();
+    if (!picker) {
+      return;
+    }
+    if (picker.showPicker) {
+      picker.showPicker();
+    } else {
+      picker.click();
+    }
   }
 
-  const invalid = text.trim() !== '' && vnToIso(text) === null;
+  const invalid = text.trim() !== '' && toApiDate(text) === null;
   return (
     <div className={`input-group date-input${invalid ? ' has-validation' : ''} ${className}`}>
       <input id={id} type="text" inputMode="numeric" className={`form-control${invalid ? ' is-invalid' : ''}`}
@@ -208,7 +251,7 @@ export function DateInput({value, onChange, id, className = ''}) {
       </button>
       <input ref={pickerRef} type="date" className="date-input-picker" tabIndex={-1} aria-hidden="true"
              value={value || ''} onChange={(e) => handlePicker(e.target.value)} />
-      {invalid && <div className="invalid-feedback">Nhập theo dạng ngày/tháng/năm, vd 24/12/2026.</div>}
+      {invalid && <div className="invalid-feedback">Nhập theo dạng ngày/tháng/năm, ví dụ 24/12/2026.</div>}
     </div>
   );
 }

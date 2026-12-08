@@ -3,7 +3,7 @@ import {useParams} from 'react-router-dom';
 import {useAuth} from '../AuthContext.jsx';
 import {classesApi, importPaths} from '../api/index.js';
 import CodesForm from '../components/CodesForm.jsx';
-import {BackButton, ErrorAlert, ImportButtons, Loading, Modal, formatDate} from '../components/common.jsx';
+import {BackButton, ErrorAlert, ImportButtons, Loading, Modal, formatDate, useAutoRefresh} from '../components/common.jsx';
 
 const STATUS = {PENDING: ['warning', 'Chờ duyệt'], APPROVED: ['success', 'Đã duyệt'], REJECTED: ['danger', 'Từ chối']};
 
@@ -24,6 +24,7 @@ export default function ClassStudents() {
     classesApi.members(classId).then(setMembers).catch(setError);
     classesApi.requests(classId).then(setRequests).catch(() => {});
   }, [classId]);
+  useAutoRefresh(load);
 
   useEffect(() => {
     classesApi.list().then((list) => {

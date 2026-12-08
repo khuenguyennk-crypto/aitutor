@@ -1,8 +1,9 @@
-import {useEffect, useState} from 'react';
+import {useCallback, useEffect, useState} from 'react';
 import {NavLink, Outlet, useLocation, useNavigate} from 'react-router-dom';
 import {BookOpen, CalendarDays, CircleUser, ClipboardList, LogOut, Menu, MessageSquare, Settings, UserRound} from 'lucide-react';
 import {useAuth} from '../AuthContext.jsx';
 import {requestsApi} from '../api/index.js';
+import {useAutoRefresh} from './common.jsx';
 
 const ROLE_NAMES = {ADMIN: 'Admin', TEACHER: 'Giáo viên', STUDENT: 'Sinh viên'};
 
@@ -14,10 +15,18 @@ export default function Layout() {
   const [showMenu, setShowMenu] = useState(false);
   const [pending, setPending] = useState(0);
 
-  useEffect(() => {
+  const loadPending = useCallback(() => {
     if (user.role !== 'ADMIN') return;
     requestsApi.count().then((d) => setPending(d.count)).catch(() => {});
-  }, [user.role, location.pathname]);
+  }, [user.role]);
+  useEffect(() => {
+    loadPending();
+  }, [loadPending, location.pathname]);
+  useAutoRefresh(loadPending);
+  useEffect(() => {
+    window.addEventListener('aitutor:pending-changed', loadPending);
+    return () => window.removeEventListener('aitutor:pending-changed', loadPending);
+  }, [loadPending]);
 
   useEffect(() => setShowMenu(false), [location.pathname]);
 
@@ -67,7 +76,7 @@ export default function Layout() {
             <NavLink to="/documents" className={link}><BookOpen size={18} />Tài liệu</NavLink>
             <NavLink to="/quizzes" className={link}><ClipboardList size={18} />Quiz</NavLink>
             {user.role !== 'STUDENT' && (
-              <NavLink to="/manage" className={link}>
+              <NavLink to={pending > 0 ? '/manage?tab=requests' : '/manage'} className={link}>
                 <Settings size={18} />Quản lý
                 {pending > 0 && <span className="badge bg-danger ms-auto">{pending}</span>}
               </NavLink>
@@ -76,7 +85,7 @@ export default function Layout() {
           </nav>
         </aside>
         <main className="content">
-          <Outlet />
+          <Outlet context={{pending}} />
         </main>
       </div>
     </>

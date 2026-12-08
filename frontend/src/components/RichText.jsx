@@ -8,7 +8,7 @@ export default function RichText({text}) {
     if (!items.length) return;
     blocks.push(
       <ul className="mb-1 ps-4" key={`l${blocks.length}`}>
-        {items.map((item, i) => <li key={i}>{item}</li>)}
+        {items.map((item, index) => <li key={index}>{item}</li>)}
       </ul>
     );
     items = [];

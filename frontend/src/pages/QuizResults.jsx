@@ -1,7 +1,7 @@
-import {useEffect, useState} from 'react';
+import {useCallback, useEffect, useState} from 'react';
 import {useParams} from 'react-router-dom';
 import {quizzesApi} from '../api/index.js';
-import {BackButton, ErrorAlert, Loading, formatDate} from '../components/common.jsx';
+import {BackButton, ErrorAlert, Loading, formatDate, useAutoRefresh} from '../components/common.jsx';
 
 export default function QuizResults() {
   const {quizId} = useParams();
@@ -22,6 +22,14 @@ export default function QuizResults() {
     setData(null);
     quizzesApi.results(quizId, classId).then(setData).catch(setError);
   }, [quizId, classId]);
+
+  const refresh = useCallback(() => {
+    if (!classId) {
+      return;
+    }
+    quizzesApi.results(quizId, classId).then(setData).catch(() => {});
+  }, [quizId, classId]);
+  useAutoRefresh(refresh);
 
   if (!quiz) return error ? <ErrorAlert error={error} /> : <Loading />;
   return (

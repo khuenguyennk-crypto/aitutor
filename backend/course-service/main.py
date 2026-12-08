@@ -14,6 +14,7 @@ from models import ClassRoom
 from routers import classes, courses, internal, requests
 
 logger = logging.getLogger("course")
+logging.basicConfig(level=logging.INFO)
 
 DAY_SECONDS = 24 * 60 * 60
 SAGA_SECONDS = 15

@@ -1,6 +1,8 @@
 import json
+import logging
 import os
 import re
+import unicodedata
 
 from openai import OpenAI
 
@@ -25,9 +27,15 @@ class GenerateError(Exception):
     pass
 
 
+logger = logging.getLogger("quiz.generator")
+
+
 def norm(text: str) -> str:
-    text = re.sub(r"\s+", " ", (text or "").lower()).strip()
-    return text.strip(" .,;:!?\"'“”()")
+    if not text:
+        return ""
+    text = unicodedata.normalize("NFC", text).lower()
+    text = re.sub(r"[^\w]+", " ", text)
+    return text.strip()
 
 
 def source_label(chunk: dict) -> str:
@@ -42,9 +50,13 @@ GEN_PROMPT = (
     "Mỗi câu hỏi viết trên MỘT dòng, là một đối tượng JSON, không viết gì khác ngoài các dòng JSON:\n"
     '{"chunk_id": <mã đoạn làm căn cứ>, "question": "...", "options": ["A", "B", "C", "D"], "answer": <0-3>, '
     '"evidence": "<một câu ngắn trích NGUYÊN VĂN trong đoạn đó, chứa đáp án đúng>", "explanation": "..."}\n'
-    "Luật: đúng 4 lựa chọn khác nhau, đúng 1 đáp án; đáp án đúng phải xuất hiện nguyên văn trong evidence; "
+    "Luật: đúng 4 lựa chọn khác nhau, đúng 1 đáp án; "
+    "evidence phải CHÉP Y NGUYÊN một câu trong đoạn (giữ nguyên từng chữ và dấu tiếng Việt, không tóm tắt, không sửa); "
+    "lựa chọn đúng phải là một cụm từ CHÉP Y NGUYÊN từ evidence (được ngắn hơn evidence nhưng không viết lại, không đổi thứ tự từ); "
     "các lựa chọn sai không được xuất hiện trong evidence; không chép lại cả đoạn vào evidence; "
-    "các câu hỏi khác nhau, rải đều trên các đoạn."
+    "các câu hỏi khác nhau, rải đều trên các đoạn.\n"
+    "Ví dụ: đoạn có câu \"Chi phí cơ hội là giá trị của phương án tốt nhất bị bỏ qua.\" thì evidence là đúng câu đó "
+    "và lựa chọn đúng có thể là \"giá trị của phương án tốt nhất bị bỏ qua\"."
 )
 
 SOLVE_PROMPT = (
@@ -92,6 +104,9 @@ def ai_generate(chunks: list, count: int, items: list):
 
 def check_sources(items: list, chunk_map: dict) -> list:
     good = []
+    rejected = {"sai_dinh_dang": 0, "ma_doan_sai": 0, "khong_du_4_lua_chon": 0,
+                "bang_chung_khong_co_trong_doan": 0, "dap_an_khong_co_trong_bang_chung": 0,
+                "lua_chon_sai_nam_trong_bang_chung": 0}
     for it in items:
         try:
             cid = int(it.get("chunk_id"))
@@ -100,20 +115,25 @@ def check_sources(items: list, chunk_map: dict) -> list:
                 options.append(str(o).strip())
             answer = int(it.get("answer"))
         except (TypeError, ValueError):
+            rejected["sai_dinh_dang"] += 1
             continue
         chunk = chunk_map.get(cid)
         evidence = str(it.get("evidence", "")).strip()
         if chunk is None or not evidence or not it.get("question"):
+            rejected["ma_doan_sai"] += 1
             continue
         distinct = set()
         for o in options:
             distinct.add(norm(o))
         if len(options) != 4 or len(distinct) != 4 or not 0 <= answer < 4:
+            rejected["khong_du_4_lua_chon"] += 1
             continue
         ev = norm(evidence)
         if ev not in norm(chunk["text"]):
+            rejected["bang_chung_khong_co_trong_doan"] += 1
             continue
         if norm(options[answer]) not in ev:
+            rejected["dap_an_khong_co_trong_bang_chung"] += 1
             continue
         wrong_in_evidence = False
         for i, o in enumerate(options):
@@ -121,6 +141,7 @@ def check_sources(items: list, chunk_map: dict) -> list:
                 wrong_in_evidence = True
                 break
         if wrong_in_evidence:
+            rejected["lua_chon_sai_nam_trong_bang_chung"] += 1
             continue
         good.append({
             "text": str(it["question"]).strip(),
@@ -132,6 +153,7 @@ def check_sources(items: list, chunk_map: dict) -> list:
             "source_text": chunk["text"],
             "evidence_text": evidence,
         })
+    logger.info("Kiểm tra nguồn: %d/%d câu đạt; câu bị loại: %s", len(good), len(items), rejected)
     return good
 
 
@@ -162,6 +184,7 @@ def ai_resolve(questions: list, chunks: list) -> list:
     for i, q in enumerate(questions):
         if i < len(answers) and str(answers[i]) == str(q["answer"]):
             kept.append(q)
+    logger.info("AI giải lại: giữ %d/%d câu", len(kept), len(questions))
     return kept
 
 

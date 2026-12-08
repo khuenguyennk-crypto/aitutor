@@ -1,5 +1,6 @@
 import os
 import shutil
+import unicodedata
 from datetime import datetime
 
 import faiss
@@ -92,7 +93,7 @@ def make_chunks(pages: list) -> list:
         if not text.strip():
             continue
         starts.append((len(full), number))
-        full += text.strip() + "\n"
+        full += unicodedata.normalize("NFC", text.strip()) + "\n"
 
     def page_at(offset: int) -> int:
         page = starts[0][1]

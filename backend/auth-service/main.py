@@ -12,6 +12,7 @@ from models import User
 from routers import auth, internal, users
 
 logger = logging.getLogger("auth")
+logging.basicConfig(level=logging.INFO)
 
 SAGA_SECONDS = 15
 

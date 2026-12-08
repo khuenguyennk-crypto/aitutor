@@ -1,5 +1,6 @@
 import os
 import re
+import unicodedata
 
 import ai
 import clients
@@ -93,8 +94,8 @@ def code_check(sentence: str, refs: list, chunks: list) -> bool:
     texts = []
     for n in refs:
         texts.append(chunks[n - 1]["text"])
-    source = " ".join(texts).lower()
-    clean = re.sub(r"^\d+[.)]\s+", "", CITE.sub("", sentence))
+    source = unicodedata.normalize("NFC", " ".join(texts)).lower()
+    clean = unicodedata.normalize("NFC", re.sub(r"^\d+[.)]\s+", "", CITE.sub("", sentence)))
     for number in re.findall(r"\d+", clean):
         if number not in source:
             return False

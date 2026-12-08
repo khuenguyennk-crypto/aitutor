@@ -1,8 +1,8 @@
 import {useCallback, useEffect, useState} from 'react';
-import {useNavigate, useOutletContext, useSearchParams} from 'react-router-dom';
+import {useNavigate, useSearchParams} from 'react-router-dom';
 import {useAuth} from '../AuthContext.jsx';
-import {classesApi, coursesApi, importPaths, usersApi} from '../api/index.js';
-import {BackButton, ErrorAlert, FolderGrid, ImportButtons, Loading, Modal} from '../components/common.jsx';
+import {classesApi, coursesApi, importPaths, requestsApi, usersApi} from '../api/index.js';
+import {BackButton, ErrorAlert, FolderGrid, ImportButtons, Loading, Modal, useAutoRefresh} from '../components/common.jsx';
 import Requests from './Requests.jsx';
 
 const DELETING_BADGE = <span className="badge text-bg-warning">Đang xoá…</span>;
@@ -293,7 +293,19 @@ const TABS = [
 function AdminManage() {
   const [params, setParams] = useSearchParams();
   const tab = params.get('tab') || 'courses';
-  const {pending} = useOutletContext();
+  const [pending, setPending] = useState(0);
+
+  const loadPending = useCallback(() => {
+    requestsApi.count().then((data) => setPending(data.count)).catch(() => {});
+  }, []);
+  useEffect(() => {
+    loadPending();
+  }, [loadPending, tab]);
+  useAutoRefresh(loadPending);
+  useEffect(() => {
+    window.addEventListener('aitutor:pending-changed', loadPending);
+    return () => window.removeEventListener('aitutor:pending-changed', loadPending);
+  }, [loadPending]);
   return (
     <div>
       <h4>Quản lý</h4>

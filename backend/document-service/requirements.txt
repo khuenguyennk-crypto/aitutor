@@ -1,0 +1,12 @@
+fastapi
+uvicorn
+sqlalchemy
+pyodbc
+httpx
+python-multipart
+openai
+numpy
+faiss-cpu
+pypdf
+python-docx
+rank-bm25

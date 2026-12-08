@@ -1,0 +1,10 @@
+fastapi
+uvicorn
+sqlalchemy
+pyodbc
+pyjwt
+httpx
+google-auth
+requests
+openpyxl
+python-multipart

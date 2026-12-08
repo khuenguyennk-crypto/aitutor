@@ -1,0 +1,197 @@
+services:
+  sqlserver:
+    image: mcr.microsoft.com/mssql/server:2022-latest
+    restart: always
+    environment:
+      ACCEPT_EULA: "Y"
+      MSSQL_SA_PASSWORD: ${SA_PASSWORD}
+    ports:
+      - "1434:1433"
+    volumes:
+      - sqldata:/var/opt/mssql
+    healthcheck:
+      test: ["CMD-SHELL", "/opt/mssql-tools18/bin/sqlcmd -S localhost -U sa -P \"$$MSSQL_SA_PASSWORD\" -C -Q \"SELECT 1\" || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 30
+
+  db-init:
+    image: mcr.microsoft.com/mssql/server:2022-latest
+    restart: "no"
+    entrypoint: ["/bin/bash", "/db/init.sh"]
+    environment:
+      SA_PASSWORD: ${SA_PASSWORD}
+      AUTH_DB_PASSWORD: ${AUTH_DB_PASSWORD}
+      COURSE_DB_PASSWORD: ${COURSE_DB_PASSWORD}
+      DOCUMENT_DB_PASSWORD: ${DOCUMENT_DB_PASSWORD}
+      CHAT_DB_PASSWORD: ${CHAT_DB_PASSWORD}
+      QUIZ_DB_PASSWORD: ${QUIZ_DB_PASSWORD}
+      EXAM_DB_PASSWORD: ${EXAM_DB_PASSWORD}
+    volumes:
+      - ./db:/db:ro
+    depends_on:
+      sqlserver:
+        condition: service_healthy
+
+  api-gateway:
+    build: ./gateway
+    restart: on-failure
+    ports:
+      - "8000:8000"
+    environment:
+      JWT_SECRET: ${JWT_SECRET}
+      INTERNAL_KEY: ${INTERNAL_KEY}
+      AUTH_URL: http://auth-service:8000
+      COURSE_URL: http://course-service:8000
+      DOCUMENT_URL: http://document-service:8000
+      CHAT_URL: http://chat-service:8000
+      QUIZ_URL: http://quiz-service:8000
+      EXAM_URL: http://exam-service:8000
+    depends_on:
+      - auth-service
+      - course-service
+      - document-service
+      - chat-service
+      - quiz-service
+      - exam-service
+
+  auth-service:
+    build: ./backend/auth-service
+    restart: on-failure
+    ports:
+      - "8001:8000"
+    environment:
+      DB_HOST: sqlserver
+      DB_NAME: auth_db
+      DB_USER: auth_user
+      DB_PASSWORD: ${AUTH_DB_PASSWORD}
+      JWT_SECRET: ${JWT_SECRET}
+      INTERNAL_KEY: ${INTERNAL_KEY}
+      GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID}
+      ADMIN_EMAIL: ${ADMIN_EMAIL}
+      ADMIN_NAME: ${ADMIN_NAME}
+      COURSE_URL: http://course-service:8000
+      DOCUMENT_URL: http://document-service:8000
+      CHAT_URL: http://chat-service:8000
+      QUIZ_URL: http://quiz-service:8000
+    depends_on:
+      db-init:
+        condition: service_completed_successfully
+
+  course-service:
+    build: ./backend/course-service
+    restart: on-failure
+    ports:
+      - "8002:8000"
+    environment:
+      DB_HOST: sqlserver
+      DB_NAME: course_db
+      DB_USER: course_user
+      DB_PASSWORD: ${COURSE_DB_PASSWORD}
+      INTERNAL_KEY: ${INTERNAL_KEY}
+      AUTH_URL: http://auth-service:8000
+      DOCUMENT_URL: http://document-service:8000
+      CHAT_URL: http://chat-service:8000
+      QUIZ_URL: http://quiz-service:8000
+      EXAM_URL: http://exam-service:8000
+    depends_on:
+      db-init:
+        condition: service_completed_successfully
+
+  document-service:
+    build: ./backend/document-service
+    restart: on-failure
+    ports:
+      - "8003:8000"
+    environment:
+      DB_HOST: sqlserver
+      DB_NAME: document_db
+      DB_USER: document_user
+      DB_PASSWORD: ${DOCUMENT_DB_PASSWORD}
+      INTERNAL_KEY: ${INTERNAL_KEY}
+      OPENAI_API_KEY: ${OPENAI_API_KEY}
+      OPENAI_EMBED_MODEL: ${OPENAI_EMBED_MODEL:-text-embedding-3-small}
+      COURSE_URL: http://course-service:8000
+    volumes:
+      - uploads:/app/uploads
+      - faiss_docs:/app/faiss_docs
+    depends_on:
+      db-init:
+        condition: service_completed_successfully
+
+  chat-service:
+    build: ./backend/chat-service
+    restart: on-failure
+    ports:
+      - "8004:8000"
+    environment:
+      DB_HOST: sqlserver
+      DB_NAME: chat_db
+      DB_USER: chat_user
+      DB_PASSWORD: ${CHAT_DB_PASSWORD}
+      INTERNAL_KEY: ${INTERNAL_KEY}
+      OPENAI_API_KEY: ${OPENAI_API_KEY}
+      OPENAI_MODEL: ${OPENAI_MODEL:-gpt-4o-mini}
+      MIN_SIMILARITY: ${MIN_SIMILARITY:-0.3}
+      COURSE_URL: http://course-service:8000
+      DOCUMENT_URL: http://document-service:8000
+      QUIZ_URL: http://quiz-service:8000
+      EXAM_URL: http://exam-service:8000
+    depends_on:
+      db-init:
+        condition: service_completed_successfully
+
+  quiz-service:
+    build: ./backend/quiz-service
+    restart: on-failure
+    ports:
+      - "8005:8000"
+    environment:
+      DB_HOST: sqlserver
+      DB_NAME: quiz_db
+      DB_USER: quiz_user
+      DB_PASSWORD: ${QUIZ_DB_PASSWORD}
+      INTERNAL_KEY: ${INTERNAL_KEY}
+      OPENAI_API_KEY: ${OPENAI_API_KEY}
+      OPENAI_MODEL: ${OPENAI_MODEL:-gpt-4o-mini}
+      AUTH_URL: http://auth-service:8000
+      COURSE_URL: http://course-service:8000
+      DOCUMENT_URL: http://document-service:8000
+    volumes:
+      - quiz_images:/app/quiz_images
+    depends_on:
+      db-init:
+        condition: service_completed_successfully
+
+  exam-service:
+    build: ./backend/exam-service
+    restart: on-failure
+    ports:
+      - "8006:8000"
+    environment:
+      DB_HOST: sqlserver
+      DB_NAME: exam_db
+      DB_USER: exam_user
+      DB_PASSWORD: ${EXAM_DB_PASSWORD}
+      INTERNAL_KEY: ${INTERNAL_KEY}
+      COURSE_URL: http://course-service:8000
+    depends_on:
+      db-init:
+        condition: service_completed_successfully
+
+  frontend:
+    build:
+      context: ./frontend
+      args:
+        VITE_GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID}
+    restart: on-failure
+    ports:
+      - "5173:80"
+    depends_on:
+      - api-gateway
+
+volumes:
+  sqldata:
+  uploads:
+  faiss_docs:
+  quiz_images:
